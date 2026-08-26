@@ -147,6 +147,34 @@ function(_conan_omp_detect_android_ndk_host ndk_path output)
     message(FATAL_ERROR "Unable to find an official Android NDK host toolchain for ${CMAKE_HOST_SYSTEM_NAME} (${CMAKE_HOST_SYSTEM_PROCESSOR})")
 endfunction()
 
+function(_conan_omp_android_sysroot_matches_arch sysroot arch output)
+    if(NOT sysroot OR NOT EXISTS "${sysroot}")
+        set(${output} FALSE PARENT_SCOPE)
+        return()
+    endif()
+
+    file(TO_CMAKE_PATH "${sysroot}" _normalized_sysroot)
+    string(REGEX REPLACE "/+$" "" _normalized_sysroot "${_normalized_sysroot}")
+
+    # Legacy NDK platform sysroots are ABI-specific. A stale CMake sysroot
+    # must never be reused for a different Conan host architecture.
+    if(_normalized_sysroot MATCHES "/arch-arm64$" AND NOT arch STREQUAL "armv8")
+        set(${output} FALSE PARENT_SCOPE)
+        return()
+    elseif(_normalized_sysroot MATCHES "/arch-arm$" AND NOT arch STREQUAL "armv7")
+        set(${output} FALSE PARENT_SCOPE)
+        return()
+    elseif(_normalized_sysroot MATCHES "/arch-x86_64$" AND NOT arch STREQUAL "x86_64")
+        set(${output} FALSE PARENT_SCOPE)
+        return()
+    elseif(_normalized_sysroot MATCHES "/arch-x86$" AND NOT arch STREQUAL "x86")
+        set(${output} FALSE PARENT_SCOPE)
+        return()
+    endif()
+
+    set(${output} TRUE PARENT_SCOPE)
+endfunction()
+
 function(_conan_omp_write_android_meson_wrappers ndk_path arch api_level c_output cpp_output ar_output)
     if(NOT CMAKE_C_COMPILER OR NOT CMAKE_CXX_COMPILER)
         message(FATAL_ERROR "Android Conan Meson integration requires C and C++ compilers")
@@ -174,18 +202,27 @@ function(_conan_omp_write_android_meson_wrappers ndk_path arch api_level c_outpu
         message(FATAL_ERROR "Unsupported Android architecture for Conan Meson integration: ${arch}")
     endif()
 
-    set(_sysroot "${CMAKE_SYSROOT}")
-    if(NOT _sysroot OR NOT EXISTS "${_sysroot}")
-        if(arch STREQUAL "armv7")
-            set(_platform_arch "arch-arm")
-        elseif(arch STREQUAL "armv8")
-            set(_platform_arch "arch-arm64")
-        elseif(arch STREQUAL "x86")
-            set(_platform_arch "arch-x86")
-        elseif(arch STREQUAL "x86_64")
-            set(_platform_arch "arch-x86_64")
-        endif()
+    if(arch STREQUAL "armv7")
+        set(_platform_arch "arch-arm")
+    elseif(arch STREQUAL "armv8")
+        set(_platform_arch "arch-arm64")
+    elseif(arch STREQUAL "x86")
+        set(_platform_arch "arch-x86")
+    elseif(arch STREQUAL "x86_64")
+        set(_platform_arch "arch-x86_64")
+    endif()
 
+    set(_sysroot "")
+    _conan_omp_android_sysroot_matches_arch(
+        "${CMAKE_SYSROOT}"
+        "${arch}"
+        _cmake_sysroot_matches_arch
+    )
+    if(_cmake_sysroot_matches_arch)
+        set(_sysroot "${CMAKE_SYSROOT}")
+    endif()
+
+    if(NOT _sysroot)
         set(_legacy_sysroot "${ndk_path}/platforms/android-${api_level}/${_platform_arch}")
         if(EXISTS "${_legacy_sysroot}")
             set(_sysroot "${_legacy_sysroot}")
