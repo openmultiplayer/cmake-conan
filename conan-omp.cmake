@@ -182,22 +182,24 @@ function(_conan_omp_write_android_meson_wrappers ndk_path arch api_level c_outpu
 
     _conan_omp_detect_android_ndk_host("${ndk_path}" _ndk_host)
 
+    set(_llvm_sysroot "${ndk_path}/toolchains/llvm/prebuilt/${_ndk_host}/sysroot")
+
     if(arch STREQUAL "armv7")
         set(_target_triple "armv7-none-linux-androideabi")
         set(_toolchain_prefix "arm-linux-androideabi")
-        set(_sysroot_include "${ndk_path}/sysroot/usr/include/arm-linux-androideabi")
+        set(_sysroot_include "${_llvm_sysroot}/usr/include/arm-linux-androideabi")
     elseif(arch STREQUAL "armv8")
         set(_target_triple "aarch64-none-linux-android")
         set(_toolchain_prefix "aarch64-linux-android")
-        set(_sysroot_include "${ndk_path}/sysroot/usr/include/aarch64-linux-android")
+        set(_sysroot_include "${_llvm_sysroot}/usr/include/aarch64-linux-android")
     elseif(arch STREQUAL "x86")
         set(_target_triple "i686-none-linux-android")
         set(_toolchain_prefix "i686-linux-android")
-        set(_sysroot_include "${ndk_path}/sysroot/usr/include/i686-linux-android")
+        set(_sysroot_include "${_llvm_sysroot}/usr/include/i686-linux-android")
     elseif(arch STREQUAL "x86_64")
         set(_target_triple "x86_64-none-linux-android")
         set(_toolchain_prefix "x86_64-linux-android")
-        set(_sysroot_include "${ndk_path}/sysroot/usr/include/x86_64-linux-android")
+        set(_sysroot_include "${_llvm_sysroot}/usr/include/x86_64-linux-android")
     else()
         message(FATAL_ERROR "Unsupported Android architecture for Conan Meson integration: ${arch}")
     endif()
@@ -226,8 +228,8 @@ function(_conan_omp_write_android_meson_wrappers ndk_path arch api_level c_outpu
         set(_legacy_sysroot "${ndk_path}/platforms/android-${api_level}/${_platform_arch}")
         if(EXISTS "${_legacy_sysroot}")
             set(_sysroot "${_legacy_sysroot}")
-        else()
-            set(_sysroot "${ndk_path}/sysroot")
+        elseif(EXISTS "${_llvm_sysroot}")
+            set(_sysroot "${_llvm_sysroot}")
         endif()
     endif()
 
@@ -246,7 +248,10 @@ function(_conan_omp_write_android_meson_wrappers ndk_path arch api_level c_outpu
         set(_gcc_toolchain "")
     endif()
 
-    set(_compiler_arguments "--target=${_target_triple} --sysroot=\"${_sysroot}\"")
+    set(_compiler_arguments "--target=${_target_triple}")
+    if(_sysroot AND EXISTS "${_sysroot}")
+        string(APPEND _compiler_arguments " --sysroot=\"${_sysroot}\"")
+    endif()
     if(_gcc_toolchain AND EXISTS "${_gcc_toolchain}")
         file(TO_CMAKE_PATH "${_gcc_toolchain}" _gcc_toolchain)
         string(APPEND _compiler_arguments " --gcc-toolchain=\"${_gcc_toolchain}\"")
@@ -708,6 +713,8 @@ function(_conan_omp_package_file_name pkg_name output)
         set(_file_name "ICU")
     elseif(pkg_name STREQUAL "ghc-filesystem")
         set(_file_name "ghc_filesystem")
+    elseif(pkg_name STREQUAL "opus")
+        set(_file_name "Opus")
     else()
         set(_file_name "${pkg_name}")
     endif()
@@ -833,18 +840,25 @@ function(_conan_omp_install_package pkg_name pkg_version pkg_options)
 
     set(_saved_cmake_prefix_path "${CMAKE_PREFIX_PATH}")
     set(_saved_cmake_module_path "${CMAKE_MODULE_PATH}")
+    set(_saved_find_root_path_mode_package "${CMAKE_FIND_ROOT_PATH_MODE_PACKAGE}")
+    if(DEFINED ${_package_file_name}_DIR AND "${${_package_file_name}_DIR}" MATCHES "-NOTFOUND$")
+        unset(${_package_file_name}_DIR CACHE)
+    endif()
     list(PREPEND CMAKE_PREFIX_PATH "${_output_folder}")
     list(PREPEND CMAKE_MODULE_PATH "${_output_folder}")
+    set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE BOTH)
 
     find_package(
         ${_package_file_name}
         CONFIG REQUIRED
         PATHS "${_output_folder}"
         NO_DEFAULT_PATH
+        NO_CMAKE_FIND_ROOT_PATH
     )
 
     set(CMAKE_PREFIX_PATH "${_saved_cmake_prefix_path}")
     set(CMAKE_MODULE_PATH "${_saved_cmake_module_path}")
+    set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE "${_saved_find_root_path_mode_package}")
 
     foreach(_package_target IN LISTS _package_target_name)
         if(NOT TARGET "${_package_target}")
